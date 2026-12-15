@@ -90,23 +90,29 @@ class WorkerFitAtMostTest(unittest.TestCase):
         return json.loads(self.worker.finalize("[" + ",".join(results) + "]"))
 
     def test_limit_counts_only_the_main_box(self):
-        # the example has 12 antibodies in the main box and one fixed viability dye
-        self._setup("")
-        self.assertEqual(self.worker.STATE["free_total"], 12)
-        self.assertEqual(self.worker.STATE["total"], 13)  # the table still lists the dye
-        self.assertEqual(self.worker.STATE["max_count"], 13)
+        # Counts come from the example files: the main box, and the fixed rows of the optional
+        # input (a fixed dye, or a fluorophore-only line, which is a row called Avoid_N)
+        free = len(self.worker.parse_pasted(self.panel))
+        fixed = len(self.worker.parse_backbone(self.backbone))
+        self.assertGreater(fixed, 0)
+        self.assertGreater(free, 9)  # the limit below must cut something
 
-        self._setup("12")  # "12 of 12" is the same as no limit
-        self.assertEqual(self.worker.STATE["max_count"], 13)
+        self._setup("")
+        self.assertEqual(self.worker.STATE["free_total"], free)
+        self.assertEqual(self.worker.STATE["total"], free + fixed)  # the table still lists the fixed rows
+        self.assertEqual(self.worker.STATE["max_count"], free + fixed)
+
+        self._setup(str(free))  # "N of N" is the same as no limit
+        self.assertEqual(self.worker.STATE["max_count"], free + fixed)
 
         res = self._compute("9")
-        self.assertEqual(self.worker.STATE["max_count"], 10)  # 9 searched + 1 fixed
+        self.assertEqual(self.worker.STATE["max_count"], 9 + fixed)  # 9 searched + the fixed ones
         shown = json.loads(res["matrices_json"])
-        self.assertEqual(shown["free_total"], 12)
+        self.assertEqual(shown["free_total"], free)
         for panel in shown["panels"]:
             searched = [f for f in panel["fluors"] if not f.get("backbone")]
             self.assertEqual(len(searched), 9)
-            self.assertEqual(len(panel["fluors"]), 10)
+            self.assertEqual(len(panel["fluors"]), 9 + fixed)
 
     def test_zero_is_reported(self):
         info = json.loads(self.worker.setup(self.panel, "3", self.backbone, "0", ""))

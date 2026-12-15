@@ -410,8 +410,11 @@ def finalize(results_json):
         parts.append(f"<th>Panel {i}{box}{_assignment_stepper(i, len(shown['assignments']), shown['more_assignments'])}</th>")
     parts.append("</tr></thead><tbody>")
 
+    # Fixed (optional input) antibodies come first; a line goes above the first searched one.
+    n_fixed = len(STATE["data"]["original_order"]) - len(STATE["data"]["free_original_order"])
     for row_no, ab in enumerate(STATE["data"]["original_order"], 1):
-        parts.append(f'<tr><td class="num">{row_no}</td><td>{esc(ab)}</td>')
+        edge = ' class="fixed-edge"' if n_fixed and row_no == n_fixed + 1 else ""
+        parts.append(f'<tr{edge}><td class="num">{row_no}</td><td>{esc(ab)}</td>')
         for _, _, panel in best:
             parts.append(_result_cell(panel, ab))
         parts.append("</tr>")
@@ -474,16 +477,21 @@ def finalize(results_json):
     })
 
 
-def suggest(panel_no, n=1, exclude=""):
+def suggest(panel_no, n=1, exclude="", classes=""):
     """Best `n` fluorophores to add to result panel `panel_no` (1-based).
 
     `exclude` is the text of the "leave out" box: fluorophores that must not be
     suggested, one per line or comma separated, `*` as a wildcard (see
     Panel_optimized.parse_exclusions). Needs finalize() to have run on this
     worker. The names go back as JSON and the page inserts them as text.
+
+    `classes` is the text of the "only these classes" box: when it has entries,
+    only fluorophores that match one of them can be suggested, and `exclude` then
+    removes from those (see Panel_optimized.parse_classes).
     """
     try:
         patterns = P.parse_exclusions(exclude)
+        class_patterns = P.parse_classes(classes)
         panels = STATE.get("panel_labels")
         if not panels:
             raise ValueError("Compute panels first.")
@@ -494,12 +502,14 @@ def suggest(panel_no, n=1, exclude=""):
             REF_SIM, REF_NAMES, REF_DET, panels[panel_no - 1], n, top_n=5,
             aliases=ALIASES, types=REF_TYPES, canonical=True,
             metric=STATE["metric"],  # the metric the panels were ranked by
-            exclude=patterns,
+            exclude=patterns, classes=class_patterns,
         )
         return json.dumps({
             "ok": True, "panel": panel_no, "n": n,
             "exclude": patterns,  # as applied; the page compares it with the box
             "excluded": result["excluded"],  # [{"pattern", "removed"}] for each
+            "classes": class_patterns,  # as applied, with the star that a bare name gets
+            "restricted": result["restricted"],  # [{"pattern", "kept", "names"}] for each
             "metric_label": P.get_metric(STATE["metric"]).label,
             "base_score": result["base_complexity"],
             "candidates": result["candidates"],

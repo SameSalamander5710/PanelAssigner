@@ -99,6 +99,11 @@ A fluorophore you put in your own panel is always used, whatever its Type.
   (the optional input) from the ones the search chose, as a green line
   separates suggested additions. The purple line only appears when a panel
   has fixed fluorophores.
+- Results table: the same purple line runs above the first antibody that the
+  search chose, so the fixed rows (the optional input, always listed first)
+  are set apart from the others. It is a class on that row (`fixed-edge`,
+  written by `worker.finalize`), so stepping through assignments keeps it. It
+  only appears when there are fixed rows and other rows.
 - Suggested additions are a table with a column per suggestion and a row per
   added fluorophore, then the score and its change from the panel. Clicking a
   column (or using the arrows and the number box) shows that suggestion's
@@ -118,6 +123,18 @@ A fluorophore you put in your own panel is always used, whatever its Type.
   forms of the PE tandems). After Suggest, the note under the box names what
   each pattern removed (hover for the full list) and warns about a pattern
   that matched nothing, which is usually a typo.
+- Limiting the suggestions to classes: the box right of the leave-out box
+  takes the same kind of entries (`parse_classes`; `parseClasses` in
+  `index.html`), and only fluorophores that match one of them can be suggested
+  (`classes=` of `suggest_additions`). `*` works as in the leave-out box, and
+  an entry without `*` is a start: `BV` is `BV*`, `cFluor` is `cFluor*`. A
+  class is compared with every alias spelling too, so `Brilliant Violet`
+  takes the BV dyes. Empty box: no limit. The classes come first, then the
+  leave-out list removes from what is left, so a leave-out entry outside the
+  classes removes nothing. Fluorophores of the panel itself are never
+  affected. After Suggest, the note under the box says how many fluorophores
+  each class took (hover for the names) and warns about a class that matched
+  nothing. Editing either box makes the bar offer "Suggest again".
 - A minus appears on a suggested fluorophore when the pointer is on it (when it
   has keyboard focus, and always on touch screens). Clicking it adds the
   name to the box; it is struck through in the table, and a bar offers "Suggest

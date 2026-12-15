@@ -278,15 +278,16 @@ def suggest(event):
         suggest_btn.disabled = False
         return
     exclude = document.getElementById("suggest-exclude").value  # fluorophores to leave out
+    classes = document.getElementById("suggest-classes").value  # only these classes, if any
     active["suggest"] = True
     run_btn.disabled = True  # Compute would take worker 0 from under this Suggest
     suggest_status.innerText = "Searching... (Compute is available again when this is done)"
-    spawn(run_suggest(panel_no, n, exclude))
+    spawn(run_suggest(panel_no, n, exclude, classes))
 
 
-async def run_suggest(panel_no, n, exclude):
+async def run_suggest(panel_no, n, exclude, classes):
     try:
-        raw = await call(0, pool[0].suggest, panel_no, n, exclude)  # same worker that holds the panels
+        raw = await call(0, pool[0].suggest, panel_no, n, exclude, classes)  # same worker that holds the panels
         res = json.loads(raw)
         if res["ok"]:
             suggest_status.innerText = ""

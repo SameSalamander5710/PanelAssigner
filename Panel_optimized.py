@@ -1355,6 +1355,24 @@ def parse_exclusions(text: str) -> List[str]:
     return patterns
 
 
+def parse_classes(text: str) -> List[str]:
+    """Split the "only these classes" box into patterns.
+
+    Same separators and repeat rule as `parse_exclusions`. An entry without `*`
+    is a start: "BV" means "BV*". The page does the same in `parseClasses`
+    (index.html).
+    """
+    classes: List[str] = []
+    seen = set()
+    for entry in parse_exclusions(text):
+        pattern = entry if "*" in entry else entry + "*"
+        key = normalize_fluorophore(pattern)
+        if key not in seen:
+            seen.add(key)
+            classes.append(pattern)
+    return classes
+
+
 @lru_cache(maxsize=8)
 def _compile_reverse_aliases(rules: Tuple[Tuple[str, str], ...]):
     """[(regex for a canonical form, alias template)]: the alias rules read backwards."""
@@ -1425,6 +1443,22 @@ def _apply_exclusions(
     return kept, [{"pattern": p, "removed": len(matched[p]), "names": matched[p]} for p in exclude]
 
 
+def _restrict_to_classes(
+    candidates: List[str],
+    classes: Sequence[str],
+    aliases: Optional[Sequence[Tuple[str, str]]],
+):
+    """Keep the candidates that a class pattern matches (same matching as `_apply_exclusions`).
+
+    Returns (kept candidates, in their order, [{"pattern", "kept", "names"}]) where
+    `names` are the candidates that pattern matched and `kept` is how many.
+    """
+    _, info = _apply_exclusions(candidates, classes, aliases)
+    matched = {name for entry in info for name in entry["names"]}
+    kept = [name for name in candidates if name in matched]
+    return kept, [{"pattern": e["pattern"], "kept": e["removed"], "names": e["names"]} for e in info]
+
+
 def _suggestion_pool(
     sim_df: SimilarityMatrix,
     sim_names: Optional[Sequence[str]],
@@ -1436,6 +1470,7 @@ def _suggestion_pool(
     canonical: bool = False,
     metric: str = DEFAULT_METRIC,
     exclude: Optional[Sequence[str]] = None,
+    classes: Optional[Sequence[str]] = None,
 ) -> dict:
     """Prepare the eligible additions shared by the suggestion functions.
 
@@ -1451,6 +1486,10 @@ def _suggestion_pool(
     `exclude` lists fluorophores to leave out (e.g. not for sale): names, with
     `*` as a wildcard ("BV*"); see `_apply_exclusions`. They are only removed
     from the candidates; the panel itself is never filtered.
+
+    `classes` limits the candidates to the fluorophores that one of its patterns
+    matches ("BV*", "cFluor*"; a pattern without `*` is a start, see `parse_classes`).
+    This is done first, so `exclude` only removes from what is left.
 
     `canonical=True` says that the reference data and `types` come from
     `prepare_reference`.
@@ -1474,6 +1513,10 @@ def _suggestion_pool(
             if normalize_fluorophore(c) not in types  # no Type listed: keep
             or types[normalize_fluorophore(c)] in allowed
         ]
+    classes = parse_classes("\n".join(classes or ()))
+    restricted: List[dict] = []
+    if classes:  # no classes: no limit
+        candidates, restricted = _restrict_to_classes(candidates, classes, aliases)
     exclude = parse_exclusions("\n".join(exclude or ()))
     candidates, excluded = _apply_exclusions(candidates, exclude, aliases)
     base, mapped_index, substitutions, _ = _prepare_similarity(
@@ -1515,6 +1558,7 @@ def _suggestion_pool(
         "pool": [name for _, name in singles],
         "single_complexity": [c for c, _ in singles],
         "excluded": excluded,
+        "restricted": restricted,
     }
 
 
@@ -1528,6 +1572,7 @@ def eligible_fluorophore_count(
     allowed_types: Sequence[str] = SUGGESTED_TYPES,
     canonical: bool = False,
     exclude: Optional[Sequence[str]] = None,
+    classes: Optional[Sequence[str]] = None,
 ) -> int:
     """How many reference fluorophores could still be added to a panel.
 
@@ -1537,7 +1582,7 @@ def eligible_fluorophore_count(
     try:  # which candidates are finite does not depend on the metric
         return len(_suggestion_pool(
             sim_df, sim_names, det_map, panel_fluors, aliases, types, allowed_types,
-            canonical, exclude=exclude,
+            canonical, exclude=exclude, classes=classes,
         )["pool"])
     except ValueError:
         return 0
@@ -1556,6 +1601,7 @@ def suggest_additions(
     canonical: bool = False,
     metric: str = DEFAULT_METRIC,
     exclude: Optional[Sequence[str]] = None,
+    classes: Optional[Sequence[str]] = None,
 ) -> dict:
     """Best sets of `n` extra fluorophores to add to an existing panel.
 
@@ -1564,24 +1610,28 @@ def suggest_additions(
     so dyes and fluorescent proteins are not suggested as antibody labels).
     `exclude` leaves fluorophores out of the candidates (names, `*` as a
     wildcard, matching alias spellings too); the sets are then the best of
-    what is left. Sets are ranked by the `metric` score of the panel plus the new
+    what is left. `classes` is the opposite and comes first: only the
+    fluorophores that one of its patterns matches stay candidates (a pattern
+    without `*` is a start: "BV" is "BV*"), and `exclude` then removes from
+    those. Sets are ranked by the `metric` score of the panel plus the new
     fluorophores. This is exact: a partial set whose lower bound on the final
     score (see `_Metric.lower_bound`) is already worse than the current top_n
     is skipped. (The best n+1 set does not always contain the best n set, so
     adding one at a time would not be exact.)
 
     Returns {"metric", "base_complexity", "candidates", "combinations", "excluded",
-    "suggestions": [{"fluors", "matrix_complexity", "values"}]}, where `candidates`
-    is the number of eligible fluorophores (after the exclusions), `combinations`
-    is how many `n`-sized sets they form, `excluded` is [{"pattern", "removed", "names"}]
-    for each exclusion, and `values` is the similarity matrix of the panel
+    "restricted", "suggestions": [{"fluors", "matrix_complexity", "values"}]}, where
+    `candidates` is the number of eligible fluorophores (after the classes and the
+    exclusions), `combinations` is how many `n`-sized sets they form, `excluded` is
+    [{"pattern", "removed", "names"}] for each exclusion, `restricted` is
+    [{"pattern", "kept", "names"}] for each class, and `values` is the similarity matrix of the panel
     followed by the new fluorophores.
     """
     if not 1 <= n <= MAX_SUGGESTED:
         raise ValueError(f"Choose between 1 and {MAX_SUGGESTED} fluorophores to add.")
     context = _suggestion_pool(
         sim_df, sim_names, det_map, panel_fluors, aliases, types, allowed_types,
-        canonical, metric, exclude,
+        canonical, metric, exclude, classes,
     )
     panel = context["panel"]
     base = context["base"]
@@ -1591,8 +1641,12 @@ def suggest_additions(
     single_complexity = context["single_complexity"]
 
     if len(pool) < n:
-        where = ("after leaving out the excluded ones" if context["excluded"]
-                 else "in the reference matrix to add")
+        steps = []
+        if context["restricted"]:
+            steps.append("in the chosen classes")
+        if context["excluded"]:
+            steps.append("after leaving out the excluded ones")
+        where = " ".join(steps) or "in the reference matrix to add"
         raise ValueError(f"Only {len(pool)} suitable fluorophores are left {where}.")
 
     found: List[Tuple[float, Tuple[str, ...]]] = []
@@ -1644,6 +1698,7 @@ def suggest_additions(
         "candidates": len(pool),
         "combinations": math.comb(len(pool), n),
         "excluded": context["excluded"],
+        "restricted": context["restricted"],
         "suggestions": suggestions,
     }
 

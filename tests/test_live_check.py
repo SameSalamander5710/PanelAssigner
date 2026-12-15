@@ -111,8 +111,8 @@ class _Worker:
     async def search(self, index, bound):
         return await self._call("search", "1.5\n{}", SEARCH)
 
-    async def suggest(self, panel, n, exclude=""):
-        return await self._call("suggest", json.dumps({"ok": True, "panel": panel, "n": n, "exclude": exclude}), self.suggest_time)
+    async def suggest(self, panel, n, exclude="", classes=""):
+        return await self._call("suggest", json.dumps({"ok": True, "panel": panel, "n": n, "exclude": exclude, "classes": classes}), self.suggest_time)
 
     async def finalize(self, results):
         return await self._call("finalize", json.dumps({
@@ -350,14 +350,16 @@ class LiveCheckTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(self.document.getElementById("suggest-data").textContent)["panel"], 2)
         self.assertFalse(self.document.getElementById("suggest-run").disabled)
 
-    async def test_suggest_passes_the_leave_out_box_to_the_worker(self):
+    async def test_suggest_passes_both_boxes_to_the_worker(self):
         self.document.getElementById("suggest-panel").textContent = "1"
         self.document.getElementById("suggest-n").value = "2"
         self.document.getElementById("suggest-exclude").value = "BV*\nQdot 605"
+        self.document.getElementById("suggest-classes").value = "PE\ncFluor*"
         self.js("suggest")
         await asyncio.sleep(0.2)
         answer = json.loads(self.document.getElementById("suggest-data").textContent)
         self.assertEqual(answer["exclude"], "BV*\nQdot 605")
+        self.assertEqual(answer["classes"], "PE\ncFluor*")
 
     def start_suggest(self, duration):
         """Click Suggest with worker 0 taking `duration` seconds to answer."""

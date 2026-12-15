@@ -137,6 +137,7 @@
     .legend .unassigned, .results-table .unassigned { background: var(--unassigned); }
     .results-table .added { background: var(--added); }
     .legend .swatch.fixed { width: 0; border: none; border-left: 2px solid var(--fixed); }
+    .legend .swatch.fixed-row { height: 0; border: none; border-top: 2px solid var(--fixed); vertical-align: middle; }
     .legend .swatch.base { background: var(--base); }
     .legend .swatch.diff { border: 2px solid var(--compare); background: #fff; }
     .legend .swatch.new { background: var(--added); }
@@ -152,6 +153,7 @@
     .results-table th, .results-table td { box-sizing: border-box; border: 1px solid var(--line); padding: 2px 6px; text-align: left; white-space: nowrap; }
     .results-table thead th { position: sticky; top: 0; background: #f2f2f2; z-index: 1; }
     .results-table .num { text-align: right; }
+    .results-table tr.fixed-edge td { border-top: 2px solid var(--fixed); }
     .results-table .ci-row th, .results-table .ci-row td { background: #f2f2f2; font-weight: 600; }
     /* Arrows under a panel's name when the same fluorophores can go to the antibodies in more
        than one way. They are in the header cell, so the whole column still selects the panel. */
@@ -228,6 +230,8 @@
     @media (hover: none) { .suggest-table .exclude-btn { opacity: 1; } }
     .suggest-table td.excluded .fl { color: var(--muted); text-decoration: line-through; }
     .suggest-table td.excluded .exclude-btn { display: none; }
+    .suggest-filters { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem 1rem; align-items: start; }
+    .suggest-filters > * { min-width: 0; }
     .suggest-exclude { display: flex; flex-direction: column; gap: .3rem; }
     .suggest-exclude textarea { width: 100%; min-height: 4.6rem; resize: vertical; font: 13px/18px ui-monospace, monospace; padding: 4px 6px; border: 1px solid var(--line-strong); border-radius: 4px; background: #fff; color: var(--ink); }
     .suggest-exclude .help { margin: 0; }
@@ -238,6 +242,7 @@
     .pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; }
     @media (max-width: 700px) {
       .meta { text-align: left; }
+      .suggest-filters { grid-template-columns: 1fr; }
       .card { scroll-margin-top: calc(var(--stepbar-h, 3rem) + .75rem); }
     }
   </style>
@@ -357,6 +362,7 @@ After Compute, the same metric is used to rank suggested additions.</span></span
           <span class="item"><span class="swatch substituted"></span>Substituted</span>
           <span class="item"><span class="swatch unmapped"></span>Unmapped</span>
           <span class="item"><span class="swatch unassigned"></span>Unassigned</span>
+          <span id="results-fixed-key" class="item" hidden><span class="swatch fixed-row"></span>Line: fixed by you (optional input) above | found by the search below</span>
           <span id="cmp-key" class="item" hidden><span class="swatch diff"></span>Differs between the two ticked panels</span>
         </div>
         <button id="copy" class="small" type="button" disabled>Copy</button>
@@ -398,11 +404,19 @@ After Compute, the same metric is used to rank suggested additions.</span></span
           <h2 id="title-extend">Extend: suggest additional fluorophores to add to the panel</h2>
         </div>
         <div class="card-body">
-          <div class="suggest-exclude">
-            <label for="suggest-exclude">Leave out of the suggestions (optional)</label>
-            <textarea id="suggest-exclude" rows="3" spellcheck="false" placeholder="BV*&#10;PE-Cy7&#10;Qdot 605"></textarea>
-            <p class="help">Fluorophores you cannot get or do not want, one per line or separated by commas. * stands for any characters: BV* leaves out every BV dye.</p>
-            <p id="suggest-exclude-note" class="exclude-note" role="status"></p>
+          <div class="suggest-filters">
+            <div class="suggest-exclude">
+              <label for="suggest-exclude">Leave out of the suggestions (optional)</label>
+              <textarea id="suggest-exclude" rows="3" spellcheck="false" placeholder="BV*&#10;PE-Cy7&#10;Qdot 605"></textarea>
+              <p class="help">Fluorophores you cannot get or do not want, one per line or separated by commas. * stands for any characters: BV* leaves out every BV dye.</p>
+              <p id="suggest-exclude-note" class="exclude-note" role="status"></p>
+            </div>
+            <div class="suggest-exclude">
+              <label for="suggest-classes">Only suggest these classes (optional)</label>
+              <textarea id="suggest-classes" rows="3" spellcheck="false" placeholder="BV*&#10;cFluor*"></textarea>
+              <p class="help">Classes to pick from, one per line or separated by commas. BV* takes every BV dye. A name without * is a start, so BV means BV*. Fluorophores in the leave-out box are removed from these.</p>
+              <p id="suggest-classes-note" class="exclude-note" role="status"></p>
+            </div>
           </div>
           <div class="suggest-controls">
             <div class="suggest-text">
@@ -417,7 +431,7 @@ After Compute, the same metric is used to rank suggested additions.</span></span
             <div id="suggest-title" class="suggest-title"></div>
             <p class="help">Click a column to show its similarity matrix.</p>
             <div id="suggest-stale" class="suggest-stale" role="status" hidden>
-              <span>The leave-out list has changed since these suggestions were made.</span>
+              <span>The leave-out list or the classes have changed since these suggestions were made.</span>
               <button id="suggest-again" class="small" type="button">Suggest again</button>
             </div>
             <div class="box"><div id="suggest-rows" class="suggest-rows"></div></div>
@@ -729,6 +743,7 @@ After Compute, the same metric is used to rank suggested additions.</span></span
       const selectedStyle = document.createElement('style');
       document.head.appendChild(selectedStyle);
       const compareKey = document.getElementById('cmp-key');
+      const resultsFixedKey = document.getElementById('results-fixed-key');
       const fixedKey = document.getElementById('matrix-fixed-key');
       const sFixedKey = document.getElementById('suggest-fixed-key');
       const scroll = document.getElementById('matrix-scroll');
@@ -745,6 +760,8 @@ After Compute, the same metric is used to rank suggested additions.</span></span
       const sScroll = document.getElementById('suggest-scroll');
       const sExclude = document.getElementById('suggest-exclude');
       const sExcludeNote = document.getElementById('suggest-exclude-note');
+      const sClasses = document.getElementById('suggest-classes');
+      const sClassesNote = document.getElementById('suggest-classes-note');
       const sStale = document.getElementById('suggest-stale');
       const suggestStyle = document.createElement('style');
       document.head.appendChild(suggestStyle);
@@ -1098,6 +1115,17 @@ After Compute, the same metric is used to rank suggested additions.</span></span
         });
         return list;
       }
+      // Mirrors Panel_optimized.parse_classes: the same entries, and a name without * gets one at the end.
+      function parseClasses(text) {
+        const seen = new Set();
+        const list = [];
+        parseExclusions(text).forEach(function (entry) {
+          const pattern = entry.indexOf('*') === -1 ? entry + '*' : entry;
+          const key = nameKey(pattern);
+          if (!seen.has(key)) { seen.add(key); list.push(pattern); }
+        });
+        return list;
+      }
       function sameList(a, b) {
         return a.length === b.length && a.every(function (entry, i) { return nameKey(entry) === nameKey(b[i]); });
       }
@@ -1115,11 +1143,38 @@ After Compute, the same metric is used to rank suggested additions.</span></span
       function updateExclusionState() {
         markExcluded();
         const current = parseExclusions(sExclude.value);
+        const currentClasses = parseClasses(sClasses.value);
         const shown = suggestion !== null && suggestion.panel === parseInt(input.value, 10);
-        const applied = shown && sameList(suggestion.exclude || [], current);
+        // The leave-out list works on what the classes leave, so a change in either one makes both notes old.
+        const applied = shown && sameList(suggestion.exclude || [], current) && sameList(suggestion.classes || [], currentClasses);
         sStale.hidden = !shown || applied;
         sExcludeNote.classList.remove('warn');
         sExcludeNote.textContent = '';
+        sClassesNote.classList.remove('warn');
+        sClassesNote.textContent = '';
+        if (applied && currentClasses.length) {
+          const taken = (suggestion.restricted || []).filter(function (e) { return e.kept > 0; });
+          const none = (suggestion.restricted || []).filter(function (e) { return e.kept === 0; });
+          const sayClass = function (text) { sClassesNote.appendChild(document.createTextNode(text)); };
+          if (taken.length) {
+            sayClass('Only: ');
+            taken.forEach(function (e, i) {
+              const span = document.createElement('span');
+              span.title = e.names.join(', ');
+              span.textContent = e.pattern + ' (' + e.kept + ')';
+              if (i) sayClass(', ');
+              sClassesNote.appendChild(span);
+            });
+            sayClass('.');
+          }
+          if (none.length) {
+            sayClass((taken.length ? ' ' : '') + 'No fluorophore matches ' +
+              none.map(function (e) { return e.pattern; }).join(', ') + '. Check the spelling.');
+            sClassesNote.classList.add('warn');
+          }
+        } else if (!shown && currentClasses.length) {
+          sClassesNote.textContent = 'Applied when you press Suggest.';
+        }
         if (applied && current.length) {
           const left = suggestion.excluded.filter(function (e) { return e.removed > 0; });
           const none = suggestion.excluded.filter(function (e) { return e.removed === 0; });
@@ -1293,6 +1348,7 @@ After Compute, the same metric is used to rank suggested additions.</span></span
         input.value = 1;
         render(1);
         decorateResultCells();
+        resultsFixedKey.hidden = !results.querySelector('.results-table tr.fixed-edge');
       }
 
       // Clicking a panel in the results table selects it, like the panel box does.
@@ -1371,6 +1427,7 @@ After Compute, the same metric is used to rank suggested additions.</span></span
         showSuggestion(n);
       });
       sExclude.addEventListener('input', updateExclusionState);
+      sClasses.addEventListener('input', updateExclusionState);
       document.getElementById('suggest-again').addEventListener('click', function () {
         document.getElementById('suggest-run').click();
       });

@@ -223,6 +223,16 @@ class FinalizeAssignmentsTest(unittest.TestCase):
         self.assertIn("nocopy", out["html"])
         self.assertEqual(panel["fluors"][0]["antibody"], "CD45")  # unchanged for older readers
 
+    def test_line_between_fixed_rows_and_searched_rows(self):
+        out, shown = self._compute("CD3,FITC\nCD4,BV421", backbone="Viability,APC\nLive,BV510")
+        rows = re.findall(r"<tr( class=\"fixed-edge\")?><td class=\"num\">\d+</td><td>(.*?)</td>", out["html"])
+        self.assertEqual(rows, [("", "Viability"), ("", "Live"), (' class="fixed-edge"', "CD3"), ("", "CD4")])
+        self.assertEqual(out["html"].count("fixed-edge"), 1)
+
+    def test_no_line_without_fixed_rows(self):
+        out, _ = self._compute("CD3,FITC\nCD4,BV421")
+        self.assertNotIn("fixed-edge", out["html"])
+
     def test_no_stepper_for_a_panel_without_a_choice(self):
         out, shown = self._compute("CD3,FITC\nCD4,BV421\nCD8,APC", top_n=3)
         self.assertNotIn("alt-nav", out["html"])
