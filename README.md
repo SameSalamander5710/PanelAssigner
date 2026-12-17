@@ -14,6 +14,7 @@ The tool is hosted online at https://samesalamander5710.github.io/PanelAssigner/
 - Add fluorophores to penalize overlap with (for when you want to add onto an existing panel, avoid autofluorescence, or stain labelled/tagged cells)
 - Detector-based substitution for fluorophores not in the reference matrix
 - Similarity matrix plot of any result panel (WebUI only), below the results
+- Light, dark or auto theme (WebUI only): three buttons at the right of the step bar. Auto follows the system setting; the choice is remembered in your browser
 - Compare two result panels (WebUI only): with several panels, tick the box at the right end of two panel names to outline the cells in which they differ.
 - Suggests the best 1-5 extra fluorophores to add to a chosen result panel (WebUI; `suggest_additions` in Python), ranked by the resulting complexity, shown as a table with a column per suggestion
 - Fluorophores can be left out of the suggestions: type them in the WebUI, with `*` as a wildcard (`BV*`), or click the minus that appears on a suggested fluorophore (`exclude=` in Python)
